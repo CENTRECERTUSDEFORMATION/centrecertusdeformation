@@ -1,5 +1,6 @@
 // frontend/src/pages/Actualite.jsx
 import React, { useEffect, useState, useCallback } from "react";
+import "../styles/actualite.css";
 import { supabase } from "../supabaseClient";
 import { useAuth } from "../context/AuthContext";
 import { useNavigate } from "react-router-dom";
@@ -7,7 +8,6 @@ import { toast } from "react-toastify";
 import { motion, AnimatePresence } from "framer-motion";
 import { Helmet } from "react-helmet-async";
 
-// Couleurs pour le texte sélectionné
 const TEXT_COLORS = [
   { name: "Bleu", hex: "#1a56db" },
   { name: "Vert", hex: "#76c21f" },
@@ -17,7 +17,6 @@ const TEXT_COLORS = [
   { name: "Rose", hex: "#ec4899" }
 ];
 
-// Couleurs de fond pour l'actualité
 const BACKGROUND_COLORS = [
   { name: "Blanc", hex: "#ffffff", class: "bg-white" },
   { name: "Bleu clair", hex: "#dbeafe", class: "bg-blue-50" },
@@ -114,105 +113,6 @@ export default function Actualite() {
       toast.error("Erreur lors de la suppression");
     }
   }, [isAdmin]);
-
-  const applyColorToSelection = useCallback(async (id, colorHex) => {
-    const selection = window.getSelection();
-    const selectedText = selection?.toString()?.trim();
-    
-    if (!selectedText) {
-      toast.info("Sélectionnez d'abord le texte à colorer");
-      return;
-    }
-
-    try {
-      const { data: actualite, error: fetchError } = await supabase
-        .from("actualites")
-        .select("contenu")
-        .eq("id", id)
-        .single();
-
-      if (fetchError) throw fetchError;
-
-      let contenu = actualite.contenu || "";
-      const styledText = `<span style="color: ${colorHex}; font-weight: bold;">${selectedText}</span>`;
-      const newContenu = contenu.replace(selectedText, styledText);
-
-      const { error: updateError } = await supabase
-        .from("actualites")
-        .update({ contenu: newContenu })
-        .eq("id", id);
-
-      if (updateError) throw updateError;
-
-      setActualites(prev => prev.map(a => 
-        a.id === id ? { ...a, contenu: newContenu } : a
-      ));
-      setFilteredActualites(prev => prev.map(a => 
-        a.id === id ? { ...a, contenu: newContenu } : a
-      ));
-      
-      toast.success(`Couleur appliquée au texte sélectionné !`);
-    } catch (err) {
-      console.error(err);
-      toast.error("Erreur lors de l'application de la couleur");
-    }
-  }, []);
-
-  const applyBackgroundColor = useCallback(async (id, bgColorHex) => {
-    try {
-      const { error: updateError } = await supabase
-        .from("actualites")
-        .update({ background_color: bgColorHex })
-        .eq("id", id);
-
-      if (updateError) throw updateError;
-
-      setActualites(prev => prev.map(a => 
-        a.id === id ? { ...a, background_color: bgColorHex } : a
-      ));
-      setFilteredActualites(prev => prev.map(a => 
-        a.id === id ? { ...a, background_color: bgColorHex } : a
-      ));
-      
-      toast.success("Couleur de fond appliquée !");
-    } catch (err) {
-      console.error(err);
-      toast.error("Erreur lors de l'application du fond");
-    }
-  }, []);
-
-  // Nettoyer le contenu HTML pour l'affichage
-  const cleanHtmlContent = (html) => {
-    if (!html) return "";
-    return html
-      // Remplacer les balises visibles par leur rendu réel
-      .replace(/&lt;p&gt;/g, '<p>')
-      .replace(/&lt;\/p&gt;/g, '</p>')
-      .replace(/&lt;strong&gt;/g, '<strong>')
-      .replace(/&lt;\/strong&gt;/g, '</strong>')
-      .replace(/&lt;em&gt;/g, '<em>')
-      .replace(/&lt;\/em&gt;/g, '</em>')
-      .replace(/&lt;u&gt;/g, '<u>')
-      .replace(/&lt;\/u&gt;/g, '</u>')
-      .replace(/&lt;ul&gt;/g, '<ul>')
-      .replace(/&lt;\/ul&gt;/g, '</ul>')
-      .replace(/&lt;li&gt;/g, '<li>')
-      .replace(/&lt;\/li&gt;/g, '</li>')
-      .replace(/&lt;ol&gt;/g, '<ol>')
-      .replace(/&lt;\/ol&gt;/g, '</ol>')
-      .replace(/&lt;h1&gt;/g, '<h1>')
-      .replace(/&lt;\/h1&gt;/g, '</h1>')
-      .replace(/&lt;h2&gt;/g, '<h2>')
-      .replace(/&lt;\/h2&gt;/g, '</h2>')
-      .replace(/&lt;h3&gt;/g, '<h3>')
-      .replace(/&lt;\/h3&gt;/g, '</h3>')
-      .replace(/&lt;h4&gt;/g, '<h4>')
-      .replace(/&lt;\/h4&gt;/g, '</h4>')
-      .replace(/&lt;blockquote&gt;/g, '<blockquote>')
-      .replace(/&lt;\/blockquote&gt;/g, '</blockquote>')
-      .replace(/&lt;br&gt;/g, '<br>')
-      .replace(/&lt;br \/&gt;/g, '<br>');
-  };
 
   const handlePrevImage = useCallback(() => {
     setSelectedImage(prev => ({
@@ -366,16 +266,13 @@ export default function Actualite() {
                             {a.titre}
                           </h2>
                           
-                          <div className="prose prose-lg max-w-none">
-                            <div className="leading-relaxed text-gray-600">
-                              {a.contenu ? (
-                                <div dangerouslySetInnerHTML={{ 
-                                  __html: cleanHtmlContent(a.contenu)
-                                }} />
-                              ) : (
-                                "Aucun contenu"
-                              )}
-                            </div>
+                          {/* ✅ AFFICHAGE DU HTML SANS ÉCHAPPEMENT */}
+                          <div className="actualite-contenu">
+                            {a.contenu ? (
+                              <div dangerouslySetInnerHTML={{ __html: a.contenu }} />
+                            ) : (
+                              <p className="text-gray-400 italic">Aucun contenu</p>
+                            )}
                           </div>
                         </div>
                         
@@ -428,7 +325,6 @@ export default function Actualite() {
           )}
         </div>
 
-        {/* Modal galerie */}
         <AnimatePresence>
           {selectedImage && (
             <motion.div
