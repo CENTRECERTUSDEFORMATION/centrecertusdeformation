@@ -1,21 +1,16 @@
+// frontend/src/pages/Contact.jsx
 import React, { useState } from 'react';
 import { motion } from 'framer-motion';
 import { toast } from 'react-toastify';
-import emailjs from '@emailjs/browser';
 import { Helmet } from 'react-helmet-async';
-
-// Configuration EmailJS
-const EMAILJS_CONFIG = {
-  PUBLIC_KEY: "LNbKohuUxse3qtZjG",
-  SERVICE_ID: "service_ixutrbl",
-  TEMPLATE_ID: "template_5iq0uco"
-};
+import { notifyContact } from '../utils/notifyInscription';
 
 const Contact = () => {
   const [formData, setFormData] = useState({
     name: '',
     email: '',
     phone: '',
+    ville: '',        // ✅ NOUVEAU
     subject: '',
     message: ''
   });
@@ -33,25 +28,20 @@ const Contact = () => {
     setSending(true);
 
     try {
-      const templateParams = {
-        to_email: "contact.certus@gmail.com",
-        from_name: formData.name,
-        from_email: formData.email,
+      const result = await notifyContact({
+        name: formData.name,
+        email: formData.email,
         phone: formData.phone,
+        ville: formData.ville,   // ✅ NOUVEAU
         subject: formData.subject,
-        message: formData.message,
-        date: new Date().toLocaleDateString('fr-FR', { day: 'numeric', month: 'long', year: 'numeric' })
-      };
+        message: formData.message
+      });
 
-      const response = await emailjs.send(
-        EMAILJS_CONFIG.SERVICE_ID,
-        EMAILJS_CONFIG.TEMPLATE_ID,
-        templateParams
-      );
-
-      if (response.status === 200) {
+      if (result.ok) {
         toast.success("✅ Message envoyé avec succès ! Nous vous répondrons sous 24h.");
-        setFormData({ name: '', email: '', phone: '', subject: '', message: '' });
+        setFormData({ name: '', email: '', phone: '', ville: '', subject: '', message: '' });
+      } else {
+        toast.error("❌ Erreur lors de l'envoi. Veuillez réessayer.");
       }
     } catch (error) {
       console.error("Erreur envoi:", error);
@@ -145,7 +135,7 @@ const Contact = () => {
             <motion.div variants={itemVariants} className="bg-white rounded-2xl shadow-xl p-8">
               <h2 className="text-2xl font-bold text-gray-800 mb-2">Envoyez-nous un message</h2>
               <p className="text-gray-500 mb-6">Nous vous répondrons dans les meilleurs délais</p>
-              
+
               <form onSubmit={handleSubmit} className="space-y-5">
                 <div>
                   <label className="block text-sm font-medium text-gray-700 mb-1">Nom complet *</label>
@@ -159,7 +149,7 @@ const Contact = () => {
                     placeholder="Jean Dupont"
                   />
                 </div>
-                
+
                 <div>
                   <label className="block text-sm font-medium text-gray-700 mb-1">Email *</label>
                   <input
@@ -172,7 +162,7 @@ const Contact = () => {
                     placeholder="jean.dupont@email.com"
                   />
                 </div>
-                
+
                 <div>
                   <label className="block text-sm font-medium text-gray-700 mb-1">Téléphone</label>
                   <input
@@ -184,7 +174,22 @@ const Contact = () => {
                     placeholder="06 12 34 56 78"
                   />
                 </div>
-                
+
+                {/* ✅ NOUVEAU : Ville de résidence */}
+                <div>
+                  <label className="block text-sm font-medium text-gray-700 mb-1">
+                    Ville de résidence <span className="text-gray-400"></span>
+                  </label>
+                  <input
+                    type="text"
+                    name="ville"
+                    value={formData.ville}
+                    onChange={handleChange}
+                    className="w-full border border-gray-300 rounded-xl px-4 py-3 focus:outline-none focus:ring-2 focus:ring-[#1a56db] focus:border-transparent transition"
+                    placeholder="Monastir, Tunis, Sousse..."
+                  />
+                </div>
+
                 <div>
                   <label className="block text-sm font-medium text-gray-700 mb-1">Sujet *</label>
                   <input
@@ -197,7 +202,7 @@ const Contact = () => {
                     placeholder="Demande d'information / Inscription / Devis"
                   />
                 </div>
-                
+
                 <div>
                   <label className="block text-sm font-medium text-gray-700 mb-1">Message *</label>
                   <textarea
@@ -210,7 +215,7 @@ const Contact = () => {
                     placeholder="Décrivez votre demande..."
                   />
                 </div>
-                
+
                 <button
                   type="submit"
                   disabled={sending}
@@ -226,9 +231,9 @@ const Contact = () => {
               {/* Carte d'infos */}
               <div className="bg-white rounded-2xl shadow-xl p-8">
                 <h2 className="text-2xl font-bold text-gray-800 mb-6">Nos coordonnées</h2>
-                
+
                 <div className="space-y-5">
-                  {/* Adresse - icône modernisée */}
+                  {/* Adresse */}
                   <div className="flex items-start gap-4">
                     <div className="w-12 h-12 bg-blue-100 rounded-xl flex items-center justify-center text-xl">
                       <svg className="w-6 h-6 text-blue-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -241,7 +246,7 @@ const Contact = () => {
                       <p className="text-gray-600">Avenue du Combattant Suprême, 5000 Monastir, Tunisie</p>
                     </div>
                   </div>
-                  
+
                   {/* Téléphone Commercial avec boutons WhatsApp */}
                   <div className="flex items-start gap-4">
                     <div className="w-12 h-12 bg-blue-100 rounded-xl flex items-center justify-center text-xl">
@@ -269,7 +274,7 @@ const Contact = () => {
                       </div>
                     </div>
                   </div>
-                  
+
                   {/* Téléphone Administration */}
                   <div className="flex items-start gap-4">
                     <div className="w-12 h-12 bg-blue-100 rounded-xl flex items-center justify-center text-xl">
@@ -282,7 +287,7 @@ const Contact = () => {
                       <p className="text-gray-600">53 58 29 80</p>
                     </div>
                   </div>
-                  
+
                   {/* Email */}
                   <div className="flex items-start gap-4">
                     <div className="w-12 h-12 bg-blue-100 rounded-xl flex items-center justify-center text-xl">
@@ -298,7 +303,7 @@ const Contact = () => {
                 </div>
               </div>
 
-              {/* Horaires - Mis à jour 9h-22h tous les jours */}
+              {/* Horaires */}
               <div className="bg-gradient-to-r from-blue-50 to-indigo-50 rounded-2xl shadow-xl p-8">
                 <h2 className="text-2xl font-bold text-gray-800 mb-6 flex items-center gap-2">
                   <span>🕒</span> Horaires d'ouverture

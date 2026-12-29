@@ -1,12 +1,20 @@
 // frontend/src/supabaseClient.js
 import { createClient } from '@supabase/supabase-js';
 
-const supabaseUrl = 'https://rdttnpdjeuteeuwvggai.supabase.co';
+// ============================================
+// CONFIGURATION SUPABASE
+// ============================================
+// ✅ Utilise les variables d'environnement si disponibles
+// (recommandé pour la propreté + éviter les valeurs en dur)
+// ⚠️ Fallback sur les valeurs en dur si les env ne sont pas définies
+// ============================================
+const supabaseUrl =
+  import.meta.env.VITE_SUPABASE_URL ||
+  'https://rdttnpdjeuteeuwvggai.supabase.co';
 
-// ✅ Clé anon (publique) - Utilisée côté client
-// Cette clé est publique par nature et peut être exposée dans le navigateur.
-// Elle est protégée par RLS qui contrôle ce qui est accessible.
-const supabaseAnonKey = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InJkdHRucGRqZXV0ZWV1d3ZnZ2FpIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NzA4OTI3ODMsImV4cCI6MjA4NjQ2ODc4M30.XG3YD4SOkjddvS76KaJS2dHHNdXcXSdVR765E-G_7g4';
+const supabaseAnonKey =
+  import.meta.env.VITE_SUPABASE_ANON_KEY ||
+  'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InJkdHRucGRqZXV0ZWV1d3ZnZ2FpIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NzA4OTI3ODMsImV4cCI6MjA4NjQ2ODc4M30.XG3YD4SOkjddvS76KaJS2dHHNdXcXSdVR765E-G_7g4';
 
 // ============================================
 // 🔒 CLIENT SUPABASE PRINCIPAL
@@ -22,8 +30,22 @@ export const supabase = createClient(supabaseUrl, supabaseAnonKey, {
     persistSession: true,
     detectSessionInUrl: true,
     flowType: 'pkce'
+  },
+  realtime: {
+    params: {
+      eventsPerSecond: 10
+    }
   }
 });
+
+// ============================================
+// ⚠️ DEBUG - SUPPRIMÉ POUR LA PRODUCTION
+// ============================================
+// Le bloc `window.supabase = supabase` a été retiré pour la sécurité.
+// Il permettait de manipuler supabase depuis la console DevTools.
+//
+// ⚠️ NE PAS RÉACTIVER EN PRODUCTION
+// ============================================
 
 // ============================================
 // ⚠️ REMARQUE DE SÉCURITÉ

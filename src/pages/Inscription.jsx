@@ -5,6 +5,7 @@ import { supabase } from '../supabaseClient';
 import { motion } from 'framer-motion';
 import { Helmet } from 'react-helmet-async';
 import { toast } from 'react-toastify';
+import { notifyInscription } from '../utils/notifyInscription';
 
 export default function Inscription() {
   const [fullName, setFullName] = useState('');
@@ -26,6 +27,7 @@ export default function Inscription() {
   const [isFormValid, setIsFormValid] = useState(false);
   const [phone, setPhone] = useState('');
   const [phoneError, setPhoneError] = useState('');
+  const [ville, setVille] = useState('');           // ✅ NOUVEAU
   const [termsAccepted, setTermsAccepted] = useState(false);
   const [testResult, setTestResult] = useState(null);
   const [searchFormationTerm, setSearchFormationTerm] = useState('');
@@ -102,19 +104,30 @@ export default function Inscription() {
     }
   }, [formationId]);
 
-  // Gestion du changement de formation dans le select
+  // ✅ FIX race condition
   const handleFormationChange = (e) => {
     const id = e.target.value;
     setSelectedFormationId(id);
     if (id) {
       const formation = formationsList.find(f => f.id === id);
-      setSelectedFormation(formation);
+      if (formation) {
+        setSelectedFormation(formation);
+      } else {
+        supabase
+          .from('formations')
+          .select('id, title, is_online, on_demand, description, duration, price, images')
+          .eq('id', id)
+          .single()
+          .then(({ data }) => {
+            if (data) setSelectedFormation(data);
+          });
+      }
     } else {
       setSelectedFormation(null);
     }
   };
 
-  // Validation du numéro de téléphone
+  // Validation téléphone
   const validatePhone = useCallback((value) => {
     if (!value.trim()) {
       setPhoneError('Le numéro de téléphone est requis');
@@ -133,7 +146,6 @@ export default function Inscription() {
     return true;
   }, []);
 
-  // Validation en temps réel
   const validateName = useCallback((value) => {
     if (!value.trim()) {
       setNameError('Le nom complet est requis');
@@ -174,15 +186,14 @@ export default function Inscription() {
     return true;
   }, []);
 
-  // Vérification de la validité du formulaire
+  // Validation dérivée
   useEffect(() => {
     const isNameValid = fullName.trim().length >= 2;
-    const isEmailValid = validateEmail(email);
-    const isPasswordValid = password.length >= 6 && confirmPassword === password && password.length > 0;
-    const isPhoneValid = phone.trim().length >= 8 && validatePhone(phone);
-    
+    const isEmailValid = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email);
+    const isPasswordValid = password.length >= 6 && confirmPassword === password;
+    const isPhoneValid = phone.trim().length >= 8;
     setIsFormValid(isNameValid && isEmailValid && isPasswordValid && isPhoneValid && termsAccepted);
-  }, [fullName, email, password, confirmPassword, phone, termsAccepted, validateEmail, validatePhone]);
+  }, [fullName, email, password, confirmPassword, phone, termsAccepted]);
 
   const handleNameChange = (e) => {
     const value = e.target.value;
@@ -233,7 +244,6 @@ export default function Inscription() {
     if (field === 'phone') validatePhone(phone);
   };
 
-  // Vérifier si un utilisateur existe déjà avec ce téléphone
   const checkPhoneExists = async (phoneNumber) => {
     if (!phoneNumber) return false;
     try {
@@ -242,7 +252,6 @@ export default function Inscription() {
         .select('phone')
         .eq('phone', phoneNumber)
         .maybeSingle();
-      
       if (error) throw error;
       return !!data;
     } catch (err) {
@@ -254,7 +263,6 @@ export default function Inscription() {
   const handleSubmit = async (e) => {
     e.preventDefault();
 
-    // Validation complète
     const isNameValid = validateName(fullName);
     const isEmailValid = validateEmail(email);
     const isPasswordValid = validatePassword(password);
@@ -279,7 +287,7 @@ export default function Inscription() {
     setLoading(true);
 
     try {
-      // 1. Vérifier si l'email existe déjà
+      // 1. Vérifier email
       const { data: existingUser } = await supabase
         .from('users')
         .select('email')
@@ -294,7 +302,7 @@ export default function Inscription() {
         return;
       }
 
-      // 2. Vérifier si le téléphone existe déjà
+      // 2. Vérifier téléphone
       const phoneExists = await checkPhoneExists(phone);
       if (phoneExists) {
         toast.error('📱 Ce numéro de téléphone est déjà utilisé par un autre compte');
@@ -302,7 +310,7 @@ export default function Inscription() {
         return;
       }
 
-      // 3. Inscription avec Supabase Auth
+      // 3. Inscription Auth
       const { data, error: authError } = await supabase.auth.signUp({
         email,
         password,
@@ -311,6 +319,7 @@ export default function Inscription() {
             full_name: fullName.trim(),
             user_type: userType,
             phone: phone || null,
+            ville: ville.trim() || null,   // ✅ NOUVEAU
             formation_id: selectedFormation?.id || null,
             formation_title: selectedFormation?.title || null,
             formation_chosen: selectedFormation ? {
@@ -325,7 +334,6 @@ export default function Inscription() {
 
       if (authError) {
         console.error('Auth Error:', authError);
-
         if (authError.message?.includes('rate limit') || authError.status === 429) {
           toast.error('⏳ Trop de tentatives. Veuillez patienter 10 minutes.');
         } else if (authError.message?.includes('already registered')) {
@@ -345,7 +353,7 @@ export default function Inscription() {
         return;
       }
 
-      // 4. Insérer l'utilisateur dans la table users
+      // 4. Upsert users
       const { error: insertError } = await supabase
         .from('users')
         .upsert({
@@ -356,6 +364,7 @@ export default function Inscription() {
           is_admin: false,
           is_approved: false,
           phone: phone || null,
+          ville: ville.trim() || null,   // ✅ NOUVEAU
           chosen_formation_id: selectedFormation?.id || null,
           chosen_formation_title: selectedFormation?.title || null,
           formation_chosen: selectedFormation ? {
@@ -368,10 +377,12 @@ export default function Inscription() {
 
       if (insertError) {
         console.error("Erreur insertion user:", insertError);
-        toast.warning('⚠️ Compte créé mais erreur lors de l\'enregistrement des données.');
+        toast.error(`❌ Erreur lors de la création du profil : ${insertError.message}. Contactez l'administrateur.`);
+        setLoading(false);
+        return;
       }
 
-      // 5. Sauvegarder le résultat du test si présent
+      // 5. Test result
       if (testResult && testCompleted) {
         try {
           const { error: testError } = await supabase
@@ -388,7 +399,6 @@ export default function Inscription() {
               time_spent: testResult.timeSpent || 0,
               created_at: new Date().toISOString()
             });
-
           if (testError) {
             console.error("Erreur sauvegarde test result:", testError);
             toast.warning('⚠️ Compte créé, mais le résultat du test n\'a pas été sauvegardé.');
@@ -401,11 +411,9 @@ export default function Inscription() {
         }
       }
 
-      // ✅ 6. Si une formation est sélectionnée, créer automatiquement l'inscription
-      // ✅ CORRIGÉ : Ne pas afficher d'erreur si l'inscription existe déjà ou est en attente
+      // 6. Inscription formation (SANS source)
       if (selectedFormation) {
         try {
-          // Vérifier si une inscription existe déjà
           const { data: existingInscription, error: checkError } = await supabase
             .from('inscriptions')
             .select('id, statut')
@@ -413,65 +421,68 @@ export default function Inscription() {
             .eq('formation_id', selectedFormation.id)
             .maybeSingle();
 
-          if (checkError) {
-            console.error("Erreur vérification inscription existante:", checkError);
-          }
+          if (checkError) console.error("Erreur vérification inscription existante:", checkError);
 
           if (existingInscription) {
-            // ✅ L'inscription existe déjà - ne pas afficher d'erreur
             if (existingInscription.statut === 'en_attente') {
               toast.info(`📝 Vous êtes déjà inscrit à "${selectedFormation.title}" (en attente de validation)`);
             } else if (existingInscription.statut === 'confirme') {
               toast.success(`✅ Vous êtes déjà inscrit à "${selectedFormation.title}"`);
             } else {
-              // Si l'inscription est annulée ou rejetée, on la réactive
               const { error: updateError } = await supabase
                 .from('inscriptions')
-                .update({
-                  statut: 'en_attente',
-                  updated_at: new Date().toISOString()
-                })
+                .update({ statut: 'en_attente', updated_at: new Date().toISOString() })
                 .eq('id', existingInscription.id);
-
               if (updateError) {
                 console.error("Erreur réactivation inscription:", updateError);
-                // ✅ Ne pas afficher d'erreur bloquante
                 toast.warning('⚠️ L\'inscription à la formation sera traitée manuellement.');
               } else {
                 toast.success(`✅ Inscription à "${selectedFormation.title}" réactivée ! En attente de validation.`);
               }
             }
           } else {
-            // ✅ Créer une nouvelle inscription
             const { error: inscriptionError } = await supabase
               .from('inscriptions')
               .insert({
                 user_id: data.user.id,
                 formation_id: selectedFormation.id,
                 statut: 'en_attente',
-                created_at: new Date().toISOString(),
-                source: testCompleted ? 'inscription_apres_test' : 'inscription_auto'
+                created_at: new Date().toISOString()
               });
-
             if (inscriptionError) {
               console.error("Erreur inscription auto:", inscriptionError);
-              // ✅ Ne pas afficher d'erreur bloquante - l'admin pourra créer l'inscription manuellement
-              toast.warning('⚠️ L\'inscription à la formation sera traitée manuellement par l\'administrateur.');
+              toast.error(`❌ Impossible de créer l'inscription : ${inscriptionError.message}`);
             } else {
               toast.success(`✅ Inscription à "${selectedFormation.title}" enregistrée ! En attente de validation.`);
             }
           }
         } catch (inscriptionErr) {
           console.error("Erreur lors de l'inscription à la formation:", inscriptionErr);
-          // ✅ Ne pas afficher d'erreur bloquante
-          toast.warning('⚠️ L\'inscription à la formation sera traitée manuellement par l\'administrateur.');
+          toast.error(`❌ Erreur inscription : ${inscriptionErr.message || 'Erreur inconnue'}`);
         }
+      }
+
+      // 7. Notifications email (ajout de ville dans le payload)
+      try {
+        const notifyResult = await notifyInscription({
+          fullName: fullName.trim(),
+          email,
+          phone,
+          ville: ville.trim() || null,     // ✅ NOUVEAU
+          userType,
+          formationTitle: selectedFormation?.title || null
+        });
+        if (!notifyResult.ok) {
+          console.warn('⚠️ Notifications email partiellement échouées:', notifyResult);
+        }
+      } catch (notifyErr) {
+        console.error('❌ Erreur notifications email:', notifyErr);
       }
 
       const typeLabel = userType === 'formateur' ? 'formateur' : 'participant';
       toast.success(`✅ Inscription réussie ! Votre compte ${typeLabel} est en attente d'approbation.`);
 
-      // 7. Redirection avec un délai
+      // 8. Redirection
       setTimeout(() => {
         if (testCompleted || testResult) {
           navigate('/espace-participant');
@@ -492,7 +503,6 @@ export default function Inscription() {
     }
   };
 
-  // Filtrer les formations selon la recherche
   const filteredFormations = formationsList.filter(f =>
     f.title?.toLowerCase().includes(searchFormationTerm.toLowerCase())
   );
@@ -527,7 +537,7 @@ export default function Inscription() {
             transition={{ delay: 0.1 }}
             className="bg-white rounded-2xl shadow-xl p-6"
           >
-            {/* Bannière du test complété */}
+            {/* Bannière test complété */}
             {testCompleted && testResult && (
               <div className="mb-4 p-4 bg-gradient-to-r from-green-50 to-blue-50 rounded-xl border border-green-200">
                 <div className="flex items-start gap-3">
@@ -548,7 +558,7 @@ export default function Inscription() {
               </div>
             )}
 
-            {/* Bannière de la formation sélectionnée via URL */}
+            {/* Bannière formation URL */}
             {formationLoading ? (
               <div className="mb-4 p-3 bg-blue-50 rounded-lg flex items-center justify-center gap-2">
                 <div className="animate-spin rounded-full h-4 w-4 border-b-2 border-blue-600"></div>
@@ -593,18 +603,15 @@ export default function Inscription() {
                   required
                   disabled={loading}
                   autoComplete="name"
-                  aria-label="Nom complet"
-                  aria-invalid={!!nameError && touched.name}
-                  aria-describedby={nameError && touched.name ? "name-error" : undefined}
                 />
                 {nameError && touched.name && (
-                  <p id="name-error" className="text-xs text-red-500 mt-1 flex items-center gap-1">
+                  <p className="text-xs text-red-500 mt-1 flex items-center gap-1">
                     <span>⚠️</span> {nameError}
                   </p>
                 )}
               </div>
 
-              {/* Téléphone - Requis */}
+              {/* Téléphone */}
               <div>
                 <label htmlFor="phone" className="block text-sm font-medium text-gray-700 mb-1">
                   Téléphone <span className="text-red-500">*</span>
@@ -620,17 +627,34 @@ export default function Inscription() {
                   required
                   disabled={loading}
                   autoComplete="tel"
-                  aria-label="Numéro de téléphone"
-                  aria-invalid={!!phoneError && touched.phone}
-                  aria-describedby={phoneError && touched.phone ? "phone-error" : undefined}
                 />
                 {phoneError && touched.phone && (
-                  <p id="phone-error" className="text-xs text-red-500 mt-1 flex items-center gap-1">
+                  <p className="text-xs text-red-500 mt-1 flex items-center gap-1">
                     <span>⚠️</span> {phoneError}
                   </p>
                 )}
                 <p className="text-xs text-gray-400 mt-1">
                   Exemple: +33 6 12 34 56 78 ou 0612345678
+                </p>
+              </div>
+
+              {/* ✅ NOUVEAU : Ville de résidence */}
+              <div>
+                <label htmlFor="ville" className="block text-sm font-medium text-gray-700 mb-1">
+                  Ville de résidence <span className="text-gray-400"></span>
+                </label>
+                <input
+                  id="ville"
+                  type="text"
+                  placeholder="Monastir, Tunis, Sousse..."
+                  value={ville}
+                  onChange={(e) => setVille(e.target.value)}
+                  className="w-full p-3 border border-gray-300 rounded-xl focus:ring-2 focus:ring-[#1a56db] focus:border-transparent transition text-base"
+                  disabled={loading}
+                  autoComplete="address-level2"
+                />
+                <p className="text-xs text-gray-400 mt-1">
+                  Utile pour l'organisation des sessions présentiel
                 </p>
               </div>
 
@@ -650,18 +674,15 @@ export default function Inscription() {
                   required
                   disabled={loading}
                   autoComplete="email"
-                  aria-label="Adresse email"
-                  aria-invalid={!!emailError && touched.email}
-                  aria-describedby={emailError && touched.email ? "email-error" : undefined}
                 />
                 {emailError && touched.email && (
-                  <p id="email-error" className="text-xs text-red-500 mt-1 flex items-center gap-1">
+                  <p className="text-xs text-red-500 mt-1 flex items-center gap-1">
                     <span>⚠️</span> {emailError}
                   </p>
                 )}
               </div>
 
-              {/* Sélection de la formation */}
+              {/* Formation */}
               <div>
                 <label htmlFor="formation" className="block text-sm font-medium text-gray-700 mb-1">
                   🎓 Formation souhaitée <span className="text-gray-400">(optionnel)</span>
@@ -683,7 +704,7 @@ export default function Inscription() {
                         disabled={loading || formationsList.length === 0}
                       />
                     </div>
-                    
+
                     <select
                       id="formation"
                       value={selectedFormationId}
@@ -694,28 +715,28 @@ export default function Inscription() {
                       <option value="">-- Aucune formation --</option>
                       {filteredFormations.map((f) => (
                         <option key={f.id} value={f.id}>
-                          {f.title} {f.is_online ? '🌍' : f.on_demand ? '🏢' : ''} 
-                          {f.price ? ` - ${f.price}€` : ''}
+                          {f.title} {f.is_online ? '🌍' : f.on_demand ? '🏢' : ''}
+                          {f.price ? ` - ${f.price}` : ''}
                         </option>
                       ))}
                     </select>
-                    
+
                     {searchFormationTerm && (
                       <p className="text-xs text-gray-400 mt-1">
                         {filteredFormations.length} formation(s) trouvée(s)
                       </p>
                     )}
-                    
+
                     {selectedFormation && selectedFormation.description && (
                       <p className="text-xs text-gray-500 mt-1 line-clamp-2">
                         📖 {selectedFormation.description.substring(0, 150)}
                         {selectedFormation.description.length > 150 && '...'}
                       </p>
                     )}
-                    
+
                     {formationsList.length === 0 && !formationsLoading && (
                       <p className="text-xs text-amber-600 mt-1">
-                        ⚠️ Aucune formation disponible actuellement. Vous pourrez vous inscrire plus tard.
+                        ⚠️ Aucune formation disponible actuellement.
                       </p>
                     )}
                   </>
@@ -753,11 +774,6 @@ export default function Inscription() {
                     <div className="text-sm font-medium">Formateur</div>
                   </button>
                 </div>
-                <p className="text-xs text-gray-500 mt-2">
-                  {userType === 'formateur' 
-                    ? 'Les comptes formateurs doivent être approuvés par l\'administrateur'
-                    : 'Accédez à vos formations et suivez votre progression'}
-                </p>
               </div>
 
               {/* Mot de passe */}
@@ -778,15 +794,11 @@ export default function Inscription() {
                     disabled={loading}
                     minLength={6}
                     autoComplete="new-password"
-                    aria-label="Mot de passe"
-                    aria-invalid={!!passwordError && touched.password}
-                    aria-describedby={passwordError && touched.password ? "password-error" : undefined}
                   />
                   <button
                     type="button"
                     onClick={() => setShowPassword(!showPassword)}
                     className="absolute inset-y-0 right-3 flex items-center text-gray-500 hover:text-gray-700 transition"
-                    aria-label={showPassword ? "Masquer le mot de passe" : "Afficher le mot de passe"}
                   >
                     {showPassword ? (
                       <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -809,7 +821,7 @@ export default function Inscription() {
                   </span>
                 </div>
                 {passwordError && touched.password && (
-                  <p id="password-error" className="text-xs text-red-500 mt-1 flex items-center gap-1">
+                  <p className="text-xs text-red-500 mt-1 flex items-center gap-1">
                     <span>⚠️</span> {passwordError}
                   </p>
                 )}
@@ -831,7 +843,6 @@ export default function Inscription() {
                   required
                   disabled={loading}
                   autoComplete="new-password"
-                  aria-label="Confirmation du mot de passe"
                 />
                 {confirmPassword && password && confirmPassword === password && password.length >= 6 && (
                   <p className="text-xs text-green-600 mt-1 flex items-center gap-1">
@@ -840,7 +851,7 @@ export default function Inscription() {
                 )}
               </div>
 
-              {/* Conditions d'utilisation */}
+              {/* Terms */}
               <div className="flex items-start gap-2">
                 <input
                   id="terms"
@@ -849,7 +860,6 @@ export default function Inscription() {
                   onChange={(e) => setTermsAccepted(e.target.checked)}
                   className="mt-1 w-4 h-4 text-[#1a56db] border-gray-300 rounded focus:ring-[#1a56db]"
                   disabled={loading}
-                  aria-label="Accepter les conditions d'utilisation"
                 />
                 <label htmlFor="terms" className="text-sm text-gray-600">
                   J'accepte les{' '}
@@ -863,12 +873,10 @@ export default function Inscription() {
                 </label>
               </div>
 
-              {/* Bouton d'inscription */}
               <button
                 type="submit"
                 disabled={loading || !isFormValid}
                 className="w-full bg-gradient-to-r from-[#1a56db] to-[#76c21f] text-white py-3 rounded-xl font-semibold hover:shadow-lg transition-all disabled:opacity-50 disabled:hover:scale-100 hover:scale-[1.02] text-base"
-                aria-label={loading ? "Inscription en cours..." : selectedFormation ? "S'inscrire à la formation" : "S'inscrire"}
               >
                 {loading ? (
                   <span className="flex items-center justify-center gap-2">
@@ -879,13 +887,12 @@ export default function Inscription() {
                     Inscription en cours...
                   </span>
                 ) : (
-                  testCompleted ? "🧪 Créer mon compte et voir mes résultats" : 
+                  testCompleted ? "🧪 Créer mon compte et voir mes résultats" :
                   selectedFormation ? "🎓 S'inscrire à la formation" : "📝 S'inscrire"
                 )}
               </button>
             </form>
 
-            {/* Séparateur */}
             <div className="relative my-6">
               <div className="absolute inset-0 flex items-center">
                 <div className="w-full border-t border-gray-200"></div>
@@ -895,7 +902,6 @@ export default function Inscription() {
               </div>
             </div>
 
-            {/* Lien connexion */}
             <div className="text-center">
               <p className="text-sm text-gray-600">
                 Déjà un compte ?
@@ -908,10 +914,9 @@ export default function Inscription() {
               </p>
             </div>
 
-            {/* Information */}
             <div className="mt-4 p-3 bg-blue-50 rounded-lg">
               <p className="text-xs text-blue-600 text-center">
-                {testCompleted 
+                {testCompleted
                   ? '📌 Créez votre compte pour sauvegarder vos résultats et accéder à toutes nos formations.'
                   : '📌 L\'inscription est gratuite. Votre compte sera activé par l\'administrateur dans les plus brefs délais.'
                 }

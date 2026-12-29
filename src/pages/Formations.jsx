@@ -6,7 +6,6 @@ import { supabase } from "../supabaseClient";
 import { supabaseSelect, supabaseInsert } from "../supabaseFetch";
 import { toast } from "react-toastify";
 import { motion, AnimatePresence } from "framer-motion";
-import emailjs from "@emailjs/browser";
 import { Helmet } from "react-helmet-async";
 import { Swiper, SwiperSlide } from 'swiper/react';
 import { Autoplay, Pagination, Navigation } from 'swiper/modules';
@@ -16,21 +15,16 @@ import 'swiper/css/navigation';
 import Footer from "../components/Footer";
 import ModalInscriptionDemande from "../components/ModalInscriptionDemande";
 import { normalizeString } from "../utils/stringUtils";
+import { notifyInscription, notifyDevis } from "../utils/notifyInscription";
 
 // ============================================
-// CONFIGURATION
+// CONFIGURATION SUPABASE
 // ============================================
-const EMAILJS_CONFIG = {
-  PUBLIC_KEY: "LNbKohuUxse3qtZjG",
-  SERVICE_ID: "service_ixutrbl",
-  TEMPLATE_ID: "template_5iq0uco"
-};
-
 const SUPABASE_URL = 'https://rdttnpdjeuteeuwvggai.supabase.co';
 const SUPABASE_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InJkdHRucGRqZXV0ZWV1d3ZnZ2FpIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NzA4OTI3ODMsImV4cCI6MjA4NjQ2ODc4M30.XG3YD4SOkjddvS76KaJS2dHHNdXcXSdVR765E-G_7g4';
 
 // ============================================
-// DONNÉES STATIQUES
+// DONNÉES STATIQUES (inchangées)
 // ============================================
 const THEMES = [
   { id: "digital", name: "Digital & Web", icon: "💻", description: "Développement web, marketing digital, e-commerce" },
@@ -270,13 +264,12 @@ export default function Formations() {
   }, []);
 
   // ============================================
-  // ✅ DÉTECTION DU TYPE DE TEST
+  // DÉTECTION DU TYPE DE TEST
   // ============================================
   const getTestUrl = useCallback((formation) => {
     const slug = (formation.slug || formation.id || '').toLowerCase();
     const title = (formation.title || formation.fullTitle || '').toLowerCase();
 
-    // Test Excel Débutant
     if (
       slug.includes('excel-debutant') ||
       slug.includes('excel-débutant') ||
@@ -287,7 +280,6 @@ export default function Formations() {
       return '/test/excel-debutant';
     }
 
-    // Test Excel Avancé
     if (
       slug.includes('excel-avance') ||
       slug.includes('excel-avancé') ||
@@ -298,12 +290,10 @@ export default function Formations() {
       return '/test/excel-avance';
     }
 
-    // Autres formations Excel
     if (slug.includes('excel') || title.includes('excel')) {
       return '/test/excel-avance';
     }
 
-    // Test générique
     return `/test/${slug}`;
   }, []);
 
@@ -331,7 +321,7 @@ export default function Formations() {
   // FETCH DATA
   // ============================================
   useEffect(() => {
-    emailjs.init(EMAILJS_CONFIG.PUBLIC_KEY);
+    // ✅ EmailJS init géré par notifyInscription.js — plus besoin ici
     setRandomTestimonials([...testimonials].sort(() => 0.5 - Math.random()));
   }, []);
 
@@ -444,8 +434,9 @@ export default function Formations() {
     }
 
     try {
+      // ✅ FIX : `id` au lieu de `formation_id` (colonne inexistante)
       const response = await fetch(
-        `${SUPABASE_URL}/rest/v1/formations?formation_id=eq.${formationId}`,
+        `${SUPABASE_URL}/rest/v1/formations?id=eq.${formationId}`,
         {
           method: 'PATCH',
           headers: {
@@ -513,27 +504,18 @@ export default function Formations() {
     e.preventDefault();
     setSendingDevis(true);
     try {
-      const templateParams = {
-        ...devisData,
-        city: devisData.city || "Non renseignée",
-        hebergementType: devisData.hebergementType || "Non renseigné",
-        source: devisData.source || "Non renseignée",
-        date: new Date().toLocaleDateString('fr-FR', { day: 'numeric', month: 'long', year: 'numeric' })
-      };
+      // ✅ Utilise notifyDevis (template admin générique)
+      const result = await notifyDevis(devisData);
 
-      const response = await emailjs.send(
-        EMAILJS_CONFIG.SERVICE_ID,
-        EMAILJS_CONFIG.TEMPLATE_ID,
-        templateParams
-      );
-
-      if (response.status === 200) {
+      if (result.ok) {
         toast.success("Demande de devis envoyée avec succès !");
         setShowDevisModal(false);
         setDevisData({
           name: "", email: "", telephone: "", city: "", country: "", formation: "",
           hebergement: "non", hebergementType: "", visaAssistance: "non", source: "", message: ""
         });
+      } else {
+        toast.error("Erreur lors de l'envoi");
       }
     } catch (error) {
       console.error(error);
@@ -544,7 +526,7 @@ export default function Formations() {
   }, [devisData]);
 
   // ============================================
-  // INSCRIPTION
+  // INSCRIPTION (utilisateur déjà connecté)
   // ============================================
   const handleInscriptionEnLigne = useCallback(async (formation) => {
     if (formation.isStatic) {
@@ -556,7 +538,7 @@ export default function Formations() {
       const { data: { user: currentUser } } = await supabase.auth.getUser();
 
       if (!currentUser) {
-        // ✅ Rediriger vers l'inscription avec la formation pré-sélectionnée
+        // Rediriger vers l'inscription avec la formation pré-sélectionnée
         navigate(`/inscription?formation=${formation.id}&redirect=/confirm-inscription?formation=${formation.id}`);
         return;
       }
@@ -569,10 +551,20 @@ export default function Formations() {
         const statut = existing[0].statut;
         if (statut === "en_attente") {
           toast.info("⏳ Votre inscription est déjà en attente de validation");
+          return;
         } else if (statut === "confirme") {
           toast.success("✅ Vous êtes déjà inscrit à cette formation");
+          return;
+        } else if (statut === "annule") {
+          // ✅ FIX : réactiver une inscription annulée
+          await supabase
+            .from("inscriptions")
+            .update({ statut: "en_attente", updated_at: new Date().toISOString() })
+            .eq("id", existing[0].id);
+          toast.success("✅ Inscription réactivée ! En attente de validation.");
+          navigate("/espace-participant");
+          return;
         }
-        return;
       }
 
       await supabaseInsert("inscriptions", {
@@ -581,6 +573,27 @@ export default function Formations() {
         statut: "en_attente",
         created_at: new Date().toISOString()
       });
+
+      // ✅ Notification email (admin + utilisateur)
+      try {
+        // Récupérer le profil pour avoir full_name / phone / user_type
+        const { data: profile } = await supabase
+          .from("users")
+          .select("full_name, email, phone, user_type")
+          .eq("id", currentUser.id)
+          .single();
+
+        await notifyInscription({
+          fullName: profile?.full_name || currentUser.user_metadata?.full_name || currentUser.email,
+          email: profile?.email || currentUser.email,
+          phone: profile?.phone || currentUser.user_metadata?.phone || "",
+          userType: profile?.user_type || currentUser.user_metadata?.user_type || "participant",
+          formationTitle: formation.title || formation.fullTitle || null
+        });
+      } catch (notifyErr) {
+        console.error("❌ Erreur notification inscription:", notifyErr);
+        // Ne pas bloquer
+      }
 
       toast.success("✅ Inscription enregistrée ! En attente de validation.");
       navigate("/espace-participant");
@@ -591,7 +604,7 @@ export default function Formations() {
   }, [navigate]);
 
   // ============================================
-  // ✅ OUVERTURE DU TEST - NAVIGATION DIRECTE (pas de nouvelle fenêtre)
+  // OUVERTURE DU TEST
   // ============================================
   const handleOpenTest = useCallback((formation, e) => {
     e.preventDefault();
@@ -599,15 +612,12 @@ export default function Formations() {
 
     const testUrl = getTestUrl(formation);
 
-    // ✅ Vérifier si l'utilisateur est connecté
     const checkAndNavigate = async () => {
       const { data: { user: currentUser } } = await supabase.auth.getUser();
 
       if (!currentUser) {
-        // Utilisateur non connecté → rediriger vers inscription avec formation pré-sélectionnée
         navigate(`/inscription?formation=${formation.id}&redirect=${encodeURIComponent(testUrl)}`);
       } else {
-        // Utilisateur connecté → ouvrir le test directement
         navigate(testUrl);
       }
     };
@@ -880,7 +890,7 @@ export default function Formations() {
                         )}
                       </div>
 
-                      {/* ✅ Bouton Test - NAVIGATION DIRECTE */}
+                      {/* Bouton Test */}
                       {hasTest && (
                         <button
                           onClick={(e) => handleOpenTest(formation, e)}
