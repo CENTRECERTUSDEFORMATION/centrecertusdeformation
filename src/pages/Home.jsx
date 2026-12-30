@@ -1,5 +1,5 @@
 // frontend/src/pages/Home.jsx
-import React, { useState, useEffect, useCallback, useRef } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
 import { Swiper, SwiperSlide } from 'swiper/react';
@@ -11,40 +11,30 @@ import Lightbox from 'yet-another-react-lightbox';
 import Captions from 'yet-another-react-lightbox/plugins/captions';
 import 'yet-another-react-lightbox/styles.css';
 import 'yet-another-react-lightbox/plugins/captions.css';
-import emailjs from '@emailjs/browser';
 import { toast } from 'react-toastify';
 import { Helmet } from 'react-helmet-async';
 import Footer from '../components/Footer';
+import { notifyDevis } from '../utils/notifyInscription';
 
-// ✅ Images
+// ✅ Image de couverture (hero)
 import couverture from '../assets/couverture.webp';
-import img1 from '../assets/Image 1.webp';
-import img2 from '../assets/Image 2.webp';
-import img3 from '../assets/Image 3.webp';
-import img4 from '../assets/Image 4.webp';
-import img5 from '../assets/Image 5.webp';
-import img6 from '../assets/Image 6.webp';
-import img7 from '../assets/Image 7.webp';
-import img8 from '../assets/Image 8.webp';
-import img9 from '../assets/Image 9.webp';
-import img10 from '../assets/Image 10.webp';
-import img11 from '../assets/Image 11.webp';
-import img12 from '../assets/Image 12.webp';
 
-const images = [
-  { src: img1, title: "Formation Digital" },
-  { src: img2, title: "Formation Informatique" },
-  { src: img3, title: "Formation Comptabilité" },
-  { src: img4, title: "Formation Design" },
-  { src: img5, title: "Énergies Renouvelables" },
-  { src: img6, title: "Formation Marketing" },
-  { src: img7, title: "Formation Management" },
-  { src: img8, title: "Formation Langues" },
-  { src: img9, title: "Formation RH" },
-  { src: img10, title: "Formation Web" },
-  { src: img11, title: "Formation Data" },
-  { src: img12, title: "Formation IA" },
-];
+// ✅ GALERIE DYNAMIQUE : charge toutes les images "Image *.webp"
+const galerieModules = import.meta.glob('../assets/Image *.webp', {
+  eager: true,
+  import: 'default'
+});
+
+const images = Object.entries(galerieModules)
+  .sort(([a], [b]) => {
+    const numA = parseInt(a.match(/Image (\d+)/)?.[1] || '0', 10);
+    const numB = parseInt(b.match(/Image (\d+)/)?.[1] || '0', 10);
+    return numA - numB;
+  })
+  .map(([path, src]) => {
+    const num = parseInt(path.match(/Image (\d+)/)?.[1] || '0', 10);
+    return { src, title: `Formation ${num}` };
+  });
 
 // ========== AVIS GOOGLE ==========
 const testimonials = [
@@ -119,13 +109,6 @@ const stats = [
   { value: "10+", label: "Domaines d'expertise", icon: "🏆" },
 ];
 
-// ========== CONFIGURATION EMAILJS ==========
-const EMAILJS_CONFIG = {
-  PUBLIC_KEY: "LNbKohuUxse3qtZjG",
-  SERVICE_ID: "service_ixutrbl",
-  TEMPLATE_ID: "template_5iq0uco"
-};
-
 // ========== COMPOSANT PRINCIPAL ==========
 const Home = () => {
   const [open, setOpen] = useState(false);
@@ -133,11 +116,11 @@ const Home = () => {
   const [randomTestimonials, setRandomTestimonials] = useState([]);
   const [showDevisModal, setShowDevisModal] = useState(false);
   const [sendingDevis, setSendingDevis] = useState(false);
-  const [devisStep, setDevisStep] = useState(1);
   const [devisData, setDevisData] = useState({
     name: "",
     email: "",
     telephone: "",
+    ville: "",           // ✅ NOUVEAU
     formation: "",
     message: ""
   });
@@ -147,10 +130,19 @@ const Home = () => {
 
   // ========== INITIALISATION ==========
   useEffect(() => {
-    emailjs.init(EMAILJS_CONFIG.PUBLIC_KEY);
     const shuffled = [...testimonials].sort(() => 0.5 - Math.random());
     setRandomTestimonials(shuffled);
   }, []);
+
+  // ✅ Bloquer le scroll du body quand le modal est ouvert
+  useEffect(() => {
+    if (showDevisModal) {
+      document.body.style.overflow = 'hidden';
+    } else {
+      document.body.style.overflow = '';
+    }
+    return () => { document.body.style.overflow = ''; };
+  }, [showDevisModal]);
 
   const totalTestimonials = testimonials.length;
   const positiveTestimonials = testimonials.filter(t => t.rating >= 4).length;
@@ -159,30 +151,17 @@ const Home = () => {
   // ========== GESTION DU DEVIS ==========
   const validateDevisField = (name, value) => {
     const errors = { ...devisErrors };
-    
-    if (name === 'name' && !value.trim()) {
-      errors.name = 'Le nom est requis';
-    } else if (name === 'name' && value.trim().length < 2) {
-      errors.name = 'Le nom doit contenir au moins 2 caractères';
-    } else {
-      delete errors.name;
-    }
+    if (name === 'name' && !value.trim()) errors.name = 'Le nom est requis';
+    else if (name === 'name' && value.trim().length < 2) errors.name = 'Le nom doit contenir au moins 2 caractères';
+    else delete errors.name;
 
-    if (name === 'email' && !value.trim()) {
-      errors.email = 'L\'email est requis';
-    } else if (name === 'email' && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value)) {
-      errors.email = 'Email invalide';
-    } else {
-      delete errors.email;
-    }
+    if (name === 'email' && !value.trim()) errors.email = 'L\'email est requis';
+    else if (name === 'email' && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value)) errors.email = 'Email invalide';
+    else delete errors.email;
 
-    if (name === 'message' && !value.trim()) {
-      errors.message = 'Le message est requis';
-    } else if (name === 'message' && value.trim().length < 10) {
-      errors.message = 'Le message doit contenir au moins 10 caractères';
-    } else {
-      delete errors.message;
-    }
+    if (name === 'message' && !value.trim()) errors.message = 'Le message est requis';
+    else if (name === 'message' && value.trim().length < 10) errors.message = 'Le message doit contenir au moins 10 caractères';
+    else delete errors.message;
 
     setDevisErrors(errors);
     return Object.keys(errors).length === 0;
@@ -209,8 +188,6 @@ const Home = () => {
 
   const sendDevis = async (e) => {
     e.preventDefault();
-    
-    // Validation finale
     const isNameValid = validateDevisField('name', devisData.name);
     const isEmailValid = validateDevisField('email', devisData.email);
     const isMessageValid = validateDevisField('message', devisData.message);
@@ -223,39 +200,28 @@ const Home = () => {
     setSendingDevis(true);
 
     try {
-      const templateParams = {
-        to_email: "contact.certus@gmail.com",
-        from_name: devisData.name,
-        from_email: devisData.email,
-        telephone: devisData.telephone || "Non renseigné",
+      // ✅ Utilise notifyDevis (template admin générique)
+      const result = await notifyDevis({
+        name: devisData.name,
+        email: devisData.email,
+        telephone: devisData.telephone,
         formation: devisData.formation || "Non spécifiée",
         message: devisData.message,
-        title: `Demande de devis - ${devisData.formation || 'Formation Certus'}`,
-        date: new Date().toLocaleDateString('fr-FR', { 
-          day: 'numeric', 
-          month: 'long', 
-          year: 'numeric' 
-        }),
-        time: new Date().toLocaleTimeString('fr-FR', { 
-          hour: '2-digit', 
-          minute: '2-digit' 
-        })
-      };
+        // ✅ On passe city ET ville pour compatibilité avec notifyDevis
+        city: devisData.ville,
+        ville: devisData.ville,
+        country: "Tunisie",
+        hebergement: "non",
+        hebergementType: "",
+        visaAssistance: "non",
+        source: "Site web (Home)"
+      });
 
-      console.log("📧 Envoi du devis:", templateParams);
-
-      const response = await emailjs.send(
-        EMAILJS_CONFIG.SERVICE_ID, 
-        EMAILJS_CONFIG.TEMPLATE_ID, 
-        templateParams
-      );
-
-      if (response.status === 200) {
+      if (result.ok) {
         toast.success("✅ Demande de devis envoyée avec succès !");
         setShowDevisModal(false);
-        setDevisData({ name: "", email: "", telephone: "", formation: "", message: "" });
+        setDevisData({ name: "", email: "", telephone: "", ville: "", formation: "", message: "" });
         setDevisErrors({});
-        setDevisStep(1);
       } else {
         throw new Error("Erreur d'envoi");
       }
@@ -268,14 +234,7 @@ const Home = () => {
   };
 
   // ========== NAVIGATION ==========
-  const navigateToTheme = (themeId) => {
-    navigate(`/formations?theme=${themeId}`);
-  };
-
-  const navigateToContact = () => {
-    setShowDevisModal(false);
-    navigate('/contact');
-  };
+  const navigateToTheme = (themeId) => navigate(`/formations?theme=${themeId}`);
 
   // ========== RENDU ==========
   return (
@@ -284,7 +243,7 @@ const Home = () => {
         <html lang="fr" />
         <title>Centre Certus de Formation | Formations professionnelles à Monastir</title>
         <meta name="description" content="Centre de formation professionnelle à Monastir, Tunisie. Plus de 5000 apprenants formés. Formations certifiantes en Digital, Data, Design, Management, Finance, Énergies et Langues." />
-        <meta name="keywords" content="centre de formation Monastir, formation professionnelle Tunisie, formation certifiante, Certus, formation digitale, formation data, formation langues, école de formation Monastir" />
+        <meta name="keywords" content="centre de formation Monastir, formation professionnelle Tunisie, formation certifiante, Certus, formation digitale, formation data, formation langues" />
         <link rel="canonical" href="https://centrecertusdeformation.tn" />
         <meta property="og:title" content="Centre Certus de Formation | Formations professionnelles à Monastir" />
         <meta property="og:description" content="Découvrez nos formations certifiantes à Monastir. Digital, Data, Design, Management, Finance, Énergies et Langues." />
@@ -294,24 +253,15 @@ const Home = () => {
         <meta name="twitter:card" content="summary_large_image" />
         <meta name="twitter:title" content="Centre Certus de Formation" />
         <meta name="twitter:description" content="Formations professionnelles certifiantes à Monastir" />
-        
-        {/* JSON-LD Schema.org */}
+
         <script type="application/ld+json">
           {JSON.stringify({
             "@context": "https://schema.org",
             "@type": "EducationalOrganization",
             "name": "Centre Certus de Formation",
             "url": "https://centrecertusdeformation.tn",
-            "address": {
-              "@type": "PostalAddress",
-              "addressLocality": "Monastir",
-              "addressCountry": "TN"
-            },
-            "aggregateRating": {
-              "@type": "AggregateRating",
-              "ratingValue": "4.9",
-              "reviewCount": totalTestimonials
-            }
+            "address": { "@type": "PostalAddress", "addressLocality": "Monastir", "addressCountry": "TN" },
+            "aggregateRating": { "@type": "AggregateRating", "ratingValue": "4.9", "reviewCount": totalTestimonials }
           })}
         </script>
       </Helmet>
@@ -378,7 +328,7 @@ const Home = () => {
           </div>
         </div>
 
-        {/* GALERIE DE FORMATIONS */}
+        {/* GALERIE DYNAMIQUE */}
         <div className="py-16 bg-gray-50">
           <div className="max-w-6xl mx-auto px-4">
             <motion.div initial={{ opacity: 0, y: 20 }} whileInView={{ opacity: 1, y: 0 }} viewport={{ once: true }} className="text-center mb-12">
@@ -386,12 +336,12 @@ const Home = () => {
               <h2 className="text-3xl md:text-4xl font-bold mt-2 mb-4">Découvrez nos formations</h2>
               <div className="w-20 h-1 bg-blue-500 mx-auto rounded-full" />
             </motion.div>
-            <Swiper 
-              spaceBetween={15} 
-              slidesPerView={2} 
-              grabCursor={true} 
-              autoplay={{ delay: 2000, disableOnInteraction: false }} 
-              loop={true} 
+            <Swiper
+              spaceBetween={15}
+              slidesPerView={2}
+              grabCursor={true}
+              autoplay={{ delay: 2000, disableOnInteraction: false }}
+              loop={true}
               navigation={true}
               pagination={{ clickable: true }}
               modules={[Autoplay, Pagination, Navigation]}
@@ -400,7 +350,12 @@ const Home = () => {
             >
               {images.map((img, i) => (
                 <SwiperSlide key={i}>
-                  <motion.div className="overflow-hidden rounded-xl shadow-md cursor-pointer" whileHover={{ scale: 1.05 }} transition={{ duration: 0.3 }} onClick={() => { setIndex(i); setOpen(true); }}>
+                  <motion.div
+                    className="overflow-hidden rounded-xl shadow-md cursor-pointer"
+                    whileHover={{ scale: 1.05 }}
+                    transition={{ duration: 0.3 }}
+                    onClick={() => { setIndex(i); setOpen(true); }}
+                  >
                     <img src={img.src} alt={img.title} className="w-full h-48 object-cover" />
                   </motion.div>
                 </SwiperSlide>
@@ -409,9 +364,18 @@ const Home = () => {
           </div>
         </div>
 
-        {open && <Lightbox open={open} close={() => setOpen(false)} slides={images.map(({ src, title }) => ({ src, title }))} index={index} plugins={[Captions]} captions={{ descriptionTextAlign: "center" }} />}
+        {open && (
+          <Lightbox
+            open={open}
+            close={() => setOpen(false)}
+            slides={images.map(({ src, title }) => ({ src, title }))}
+            index={index}
+            plugins={[Captions]}
+            captions={{ descriptionTextAlign: "center" }}
+          />
+        )}
 
-        {/* NOS SERVICES - Version cliquable avec 7 thèmes */}
+        {/* NOS SERVICES - 7 THÈMES */}
         <div className="py-16">
           <div className="max-w-6xl mx-auto px-4">
             <motion.div initial={{ opacity: 0, y: 20 }} whileInView={{ opacity: 1, y: 0 }} viewport={{ once: true }} className="text-center mb-12">
@@ -422,11 +386,11 @@ const Home = () => {
             </motion.div>
             <div className="grid md:grid-cols-2 lg:grid-cols-3 gap-6">
               {servicesDetail.map((service, i) => (
-                <motion.div 
-                  key={i} 
-                  initial={{ opacity: 0, y: 30 }} 
-                  whileInView={{ opacity: 1, y: 0 }} 
-                  transition={{ delay: i * 0.1, duration: 0.5 }} 
+                <motion.div
+                  key={i}
+                  initial={{ opacity: 0, y: 30 }}
+                  whileInView={{ opacity: 1, y: 0 }}
+                  transition={{ delay: i * 0.1, duration: 0.5 }}
                   viewport={{ once: true }}
                   whileHover={{ scale: 1.03, x: 5 }}
                   onClick={() => navigateToTheme(service.theme)}
@@ -457,14 +421,14 @@ const Home = () => {
                 <span className="text-gray-500">({totalTestimonials} avis)</span>
               </div>
             </motion.div>
-            <Swiper 
-              spaceBetween={30} 
-              slidesPerView={1} 
-              breakpoints={{ 768: { slidesPerView: 2 }, 1024: { slidesPerView: 3 } }} 
-              autoplay={{ delay: 2000, disableOnInteraction: false }} 
-              pagination={{ clickable: true }} 
-              navigation={true} 
-              modules={[Autoplay, Pagination, Navigation]} 
+            <Swiper
+              spaceBetween={30}
+              slidesPerView={1}
+              breakpoints={{ 768: { slidesPerView: 2 }, 1024: { slidesPerView: 3 } }}
+              autoplay={{ delay: 2000, disableOnInteraction: false }}
+              pagination={{ clickable: true }}
+              navigation={true}
+              modules={[Autoplay, Pagination, Navigation]}
               className="pb-12"
             >
               {randomTestimonials.map((t, i) => (
@@ -491,7 +455,7 @@ const Home = () => {
           </div>
         </div>
 
-        {/* ILS NOUS FONT CONFIANCE */}
+        {/* PARTENAIRES */}
         <div className="py-16 overflow-hidden bg-gray-50">
           <div className="max-w-7xl mx-auto px-4">
             <motion.div initial={{ opacity: 0, y: 20 }} whileInView={{ opacity: 1, y: 0 }} viewport={{ once: true }} className="text-center mb-12">
@@ -507,12 +471,7 @@ const Home = () => {
               navigation={true}
               autoplay={{ delay: 2000, disableOnInteraction: false }}
               loop={true}
-              breakpoints={{
-                480: { slidesPerView: 3 },
-                768: { slidesPerView: 4 },
-                1024: { slidesPerView: 5 },
-                1280: { slidesPerView: 6 }
-              }}
+              breakpoints={{ 480: { slidesPerView: 3 }, 768: { slidesPerView: 4 }, 1024: { slidesPerView: 5 }, 1280: { slidesPerView: 6 } }}
               className="partners-swiper"
             >
               {partners.map((partner, i) => (
@@ -545,7 +504,7 @@ const Home = () => {
         {/* CTA FINAL */}
         <div className="py-16 bg-gradient-to-r from-blue-600 to-blue-700">
           <div className="max-w-4xl mx-auto px-4 text-center">
-            <motion.h2 
+            <motion.h2
               initial={{ opacity: 0, y: 20 }}
               whileInView={{ opacity: 1, y: 0 }}
               viewport={{ once: true }}
@@ -553,7 +512,7 @@ const Home = () => {
             >
               Prêt à booster votre carrière ?
             </motion.h2>
-            <motion.p 
+            <motion.p
               initial={{ opacity: 0, y: 20 }}
               whileInView={{ opacity: 1, y: 0 }}
               viewport={{ once: true }}
@@ -562,7 +521,7 @@ const Home = () => {
             >
               Rejoignez CERTUS dès aujourd'hui et transformez votre avenir professionnel
             </motion.p>
-            <motion.div 
+            <motion.div
               initial={{ opacity: 0, y: 20 }}
               whileInView={{ opacity: 1, y: 0 }}
               viewport={{ once: true }}
@@ -580,26 +539,26 @@ const Home = () => {
         </div>
 
         {/* ============================================================ */}
-        {/* MODAL DEVIS AMÉLIORÉE */}
+        {/* MODAL DEVIS — ✅ Centré + scrollable + champ Ville */}
         {/* ============================================================ */}
         <AnimatePresence>
           {showDevisModal && (
-            <motion.div 
-              initial={{ opacity: 0 }} 
-              animate={{ opacity: 1 }} 
-              exit={{ opacity: 0 }} 
+            <motion.div
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
               className="fixed inset-0 bg-black/80 z-50 flex items-center justify-center p-4 overflow-y-auto"
               onClick={() => setShowDevisModal(false)}
             >
-              <motion.div 
-                initial={{ scale: 0.9, opacity: 0, y: 20 }} 
-                animate={{ scale: 1, opacity: 1, y: 0 }} 
-                exit={{ scale: 0.9, opacity: 0, y: 20 }}
-                className="relative max-w-lg w-full bg-white rounded-2xl shadow-2xl overflow-hidden my-8"
+              <motion.div
+                initial={{ scale: 0.9, opacity: 0, y: 20 }}
+                animate={{ scale: 1, opacity: 1, y: 0 }}
+                exit={{ scale: 0.9, opacity: 0, y:20 }}
+                className="relative max-w-lg w-full bg-white rounded-2xl shadow-2xl overflow-hidden my-8 max-h-[90vh] flex flex-col"
                 onClick={(e) => e.stopPropagation()}
               >
-                {/* En-tête */}
-                <div className="bg-gradient-to-r from-[#1a56db] to-[#76c21f] text-white px-6 py-5">
+                {/* En-tête sticky */}
+                <div className="bg-gradient-to-r from-[#1a56db] to-[#76c21f] text-white px-6 py-5 sticky top-0 z-10">
                   <div className="flex justify-between items-center">
                     <div>
                       <h2 className="text-xl font-bold flex items-center gap-2">
@@ -607,8 +566,8 @@ const Home = () => {
                       </h2>
                       <p className="text-blue-100 text-sm mt-0.5">Nous vous répondrons sous 24h</p>
                     </div>
-                    <button 
-                      onClick={() => setShowDevisModal(false)} 
+                    <button
+                      onClick={() => setShowDevisModal(false)}
                       className="text-white/80 hover:text-white transition text-2xl w-8 h-8 flex items-center justify-center rounded-full hover:bg-white/10"
                       aria-label="Fermer"
                     >
@@ -617,11 +576,9 @@ const Home = () => {
                   </div>
                 </div>
 
-                {/* Contenu */}
-                <form onSubmit={sendDevis} className="p-6 space-y-4" ref={formRef}>
-                  {/* Étape 1: Informations personnelles */}
+                {/* Formulaire scrollable */}
+                <form onSubmit={sendDevis} className="p-6 space-y-4 overflow-y-auto flex-1" ref={formRef}>
                   <div className="space-y-4">
-                    {/* Nom */}
                     <div>
                       <label className="block text-sm font-medium text-gray-700 mb-1">
                         Nom complet <span className="text-red-500">*</span>
@@ -635,17 +592,14 @@ const Home = () => {
                         className={`w-full border ${devisErrors.name ? 'border-red-500' : 'border-gray-300'} rounded-lg px-4 py-3 focus:outline-none focus:ring-2 focus:ring-[#1a56db] focus:border-transparent transition`}
                         placeholder="Jean Dupont"
                         required
-                        aria-invalid={!!devisErrors.name}
-                        aria-describedby={devisErrors.name ? "name-error" : undefined}
                       />
                       {devisErrors.name && (
-                        <p id="name-error" className="text-xs text-red-500 mt-1 flex items-center gap-1">
+                        <p className="text-xs text-red-500 mt-1 flex items-center gap-1">
                           <span>⚠️</span> {devisErrors.name}
                         </p>
                       )}
                     </div>
 
-                    {/* Email */}
                     <div>
                       <label className="block text-sm font-medium text-gray-700 mb-1">
                         Email <span className="text-red-500">*</span>
@@ -659,17 +613,14 @@ const Home = () => {
                         className={`w-full border ${devisErrors.email ? 'border-red-500' : 'border-gray-300'} rounded-lg px-4 py-3 focus:outline-none focus:ring-2 focus:ring-[#1a56db] focus:border-transparent transition`}
                         placeholder="jean.dupont@email.com"
                         required
-                        aria-invalid={!!devisErrors.email}
-                        aria-describedby={devisErrors.email ? "email-error" : undefined}
                       />
                       {devisErrors.email && (
-                        <p id="email-error" className="text-xs text-red-500 mt-1 flex items-center gap-1">
+                        <p className="text-xs text-red-500 mt-1 flex items-center gap-1">
                           <span>⚠️</span> {devisErrors.email}
                         </p>
                       )}
                     </div>
 
-                    {/* Téléphone */}
                     <div>
                       <label className="block text-sm font-medium text-gray-700 mb-1">
                         Téléphone <span className="text-gray-400">(optionnel)</span>
@@ -683,9 +634,23 @@ const Home = () => {
                         placeholder="06 12 34 56 78"
                       />
                     </div>
+
+                    {/* ✅ NOUVEAU : Ville de résidence */}
+                    <div>
+                      <label className="block text-sm font-medium text-gray-700 mb-1">
+                        Ville de résidence <span className="text-gray-400"></span>
+                      </label>
+                      <input
+                        type="text"
+                        name="ville"
+                        value={devisData.ville}
+                        onChange={handleDevisChange}
+                        className="w-full border border-gray-300 rounded-lg px-4 py-3 focus:outline-none focus:ring-2 focus:ring-[#1a56db] focus:border-transparent transition"
+                        placeholder="Monastir, Tunis, Sousse..."
+                      />
+                    </div>
                   </div>
 
-                  {/* Séparateur */}
                   <div className="relative">
                     <div className="absolute inset-0 flex items-center">
                       <div className="w-full border-t border-gray-200"></div>
@@ -695,9 +660,7 @@ const Home = () => {
                     </div>
                   </div>
 
-                  {/* Étape 2: Formation et message */}
                   <div className="space-y-4">
-                    {/* Formation */}
                     <div>
                       <label className="block text-sm font-medium text-gray-700 mb-1">
                         Formation souhaitée <span className="text-gray-400">(optionnel)</span>
@@ -725,7 +688,6 @@ const Home = () => {
                       </datalist>
                     </div>
 
-                    {/* Message */}
                     <div>
                       <label className="block text-sm font-medium text-gray-700 mb-1">
                         Votre projet <span className="text-red-500">*</span>
@@ -739,15 +701,11 @@ const Home = () => {
                         className={`w-full border ${devisErrors.message ? 'border-red-500' : 'border-gray-300'} rounded-lg px-4 py-3 focus:outline-none focus:ring-2 focus:ring-[#1a56db] focus:border-transparent transition resize-none`}
                         placeholder="Décrivez votre projet, vos objectifs et vos besoins..."
                         required
-                        aria-invalid={!!devisErrors.message}
-                        aria-describedby={devisErrors.message ? "message-error" : undefined}
                       />
                       <div className="flex justify-between mt-1">
-                        <span className="text-xs text-gray-400">
-                          {devisData.message.length} caractères
-                        </span>
+                        <span className="text-xs text-gray-400">{devisData.message.length} caractères</span>
                         {devisErrors.message && (
-                          <p id="message-error" className="text-xs text-red-500 flex items-center gap-1">
+                          <p className="text-xs text-red-500 flex items-center gap-1">
                             <span>⚠️</span> {devisErrors.message}
                           </p>
                         )}
@@ -755,16 +713,11 @@ const Home = () => {
                     </div>
                   </div>
 
-                  {/* Informations complémentaires */}
                   <div className="bg-blue-50 rounded-lg p-3 text-xs text-blue-600 flex items-start gap-2">
                     <span className="mt-0.5">💡</span>
-                    <p>
-                      Un devis personnalisé sera établi en fonction de vos besoins.
-                      N'hésitez pas à nous donner un maximum de détails sur votre projet.
-                    </p>
+                    <p>Un devis personnalisé sera établi en fonction de vos besoins. N'hésitez pas à nous donner un maximum de détails sur votre projet.</p>
                   </div>
 
-                  {/* Boutons */}
                   <div className="flex flex-col gap-3 pt-2">
                     <button
                       type="submit"
@@ -783,7 +736,6 @@ const Home = () => {
                         "📩 Envoyer la demande"
                       )}
                     </button>
-                    
                     <button
                       type="button"
                       onClick={() => setShowDevisModal(false)}

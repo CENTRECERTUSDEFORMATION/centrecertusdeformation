@@ -724,7 +724,7 @@ export default function FormationDetail() {
                   <input type="text" name="name" placeholder="Nom complet *" required value={devisData.name} onChange={handleDevisChange} className="border border-gray-300 rounded-lg px-4 py-2 w-full focus:ring-2 focus:ring-blue-500" />
                   <input type="email" name="email" placeholder="Email *" required value={devisData.email} onChange={handleDevisChange} className="border border-gray-300 rounded-lg px-4 py-2 w-full focus:ring-2 focus:ring-blue-500" />
                   <input type="tel" name="telephone" placeholder="Téléphone *" required value={devisData.telephone} onChange={handleDevisChange} className="border border-gray-300 rounded-lg px-4 py-2 w-full focus:ring-2 focus:ring-blue-500" />
-                  <input type="text" name="ville" placeholder="📍 Ville de résidence (optionnel)" value={devisData.ville} onChange={handleDevisChange} className="border border-gray-300 rounded-lg px-4 py-2 w-full focus:ring-2 focus:ring-blue-500" />
+                  <input type="text" name="ville" placeholder="Ville de résidence" value={devisData.ville} onChange={handleDevisChange} className="border border-gray-300 rounded-lg px-4 py-2 w-full focus:ring-2 focus:ring-blue-500" />
                   <div className="md:col-span-2">
                     <select name="country" required value={devisData.country} onChange={handleDevisChange} className="border border-gray-300 rounded-lg px-4 py-2 w-full focus:ring-2 focus:ring-blue-500">
                       <option value="">Pays d'origine *</option>
